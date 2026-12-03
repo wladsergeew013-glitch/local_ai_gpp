@@ -179,7 +179,11 @@ class WorkspaceShell:
                 pystray.MenuItem("Выход из Workspace", lambda *_: self.request_exit()),
             ),
         )
-        threading.Thread(target=self.tray.run, daemon=True).start()
+        if sys.platform == "linux":
+            # Share GTK's main loop with the Workspace window.
+            self.tray.run_detached()
+        else:
+            threading.Thread(target=self.tray.run, daemon=True).start()
 
     def run(self, smoke_seconds=None):
         if smoke_seconds:
@@ -191,8 +195,11 @@ class WorkspaceShell:
             threading.Thread(target=later, daemon=True).start()
         try:
             webview.settings["ALLOW_DOWNLOADS"] = True
+            window_icon = icon_path()
+            if sys.platform == "linux":
+                window_icon = window_icon.with_suffix(".png")
             webview.start(
-                debug=False, icon=str(icon_path()) if icon_path().is_file() else None
+                debug=False, icon=str(window_icon) if window_icon.is_file() else None
             )
         finally:
             if not self.quitting:

@@ -5,7 +5,7 @@ Workspace — отдельное приложение для **проектов 
 | Компонент | Версия / контракт | Данные |
 |---|---|---|
 | Local AI Runtime | 1.5.0 / API 1.1 | `models_storage`, `assistant_state` |
-| Local AI Workspace | 0.2.9 beta / schema 2 | `%LOCALAPPDATA%/LocalAIWorkspace` или `LOCAL_AI_WORKSPACE_DATA_DIR` |
+| Local AI Workspace | 0.2.10 beta / schema 2 | `%LOCALAPPDATA%/LocalAIWorkspace` или `LOCAL_AI_WORKSPACE_DATA_DIR` |
 | Необязательный Harness SDK + native runtime | Оба `0.2.2rc2` | Отдельный DSH home каждого файлового диалога |
 | Канонический журнал Harness | JSONL format 4, без сжатия | `tasks/<id>/dsh/sessions` |
 
@@ -269,6 +269,16 @@ cd ../..
 workspace/.venv/Scripts/python.exe -m workspace.launcher
 # Независимая Windows-поставка:
 workspace/.venv/Scripts/python.exe workspace/build_workspace.py
+```
+
+Для настольного окна на Linux/X11 нужны системные привязки Python для Tk, GTK 3 и WebKitGTK. Запускайте Runtime отдельно. В виртуальном окружении разрешите доступ к системным GUI-библиотекам.
+
+```bash
+python3 -m venv --system-site-packages workspace/.venv
+workspace/.venv/bin/python -m pip install -r workspace/requirements.txt -c workspace/requirements-desktop.txt pywebview pystray Pillow
+npm --prefix workspace/frontend ci
+npm --prefix workspace/frontend run build
+PYWEBVIEW_GUI=gtk workspace/.venv/bin/python -m workspace.launcher
 ```
 
 Для Linux без нативного окна:

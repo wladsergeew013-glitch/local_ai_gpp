@@ -2,9 +2,8 @@
 
 import ctypes as c
 from ctypes import wintypes as w
-from functools import cache
 
-from PIL import Image, ImageDraw, ImageFont
+from workspace.app.portrait_image import portrait_image
 
 
 class BitmapHeader(c.Structure):
@@ -48,24 +47,6 @@ client_to_screen = function(user, "ClientToScreen", w.BOOL, w.HWND, c.POINTER(w.
 capture = function(user, "SetCapture", w.HWND, w.HWND)
 get_capture = function(user, "GetCapture", w.HWND)
 release = function(user, "ReleaseCapture", w.BOOL)
-
-
-@cache
-def status_badge(glyph, color):
-    scale = 3
-    size = 28
-    image = Image.new("RGBA", (size * scale, size * scale))
-    draw = ImageDraw.Draw(image)
-    draw.ellipse((1, 1, size * scale - 2, size * scale - 2), fill=color, outline="#f5faff", width=2 * scale)
-    if glyph == "✓":
-        draw.line([(7*scale, 14*scale), (12*scale, 19*scale), (21*scale, 8*scale)], fill="white", width=3*scale)
-    else:
-        try:
-            font = ImageFont.truetype("segoeuib.ttf", 19 * scale)
-        except OSError:
-            font = ImageFont.load_default(size=19 * scale)
-        draw.text((size*scale//2, size*scale//2), glyph, font=font, fill="white", anchor="mm")
-    return image.resize((size, size), Image.Resampling.LANCZOS)
 
 
 class PortraitWindow:
@@ -134,12 +115,7 @@ class PortraitWindow:
             raise
 
     def paint(self, frame, badge=None):
-        width, height = self.size
-        canvas = Image.new("RGBA", self.size)
-        canvas.paste(frame, ((width-frame.width)//2, (height-frame.height)//2))
-        if badge:
-            canvas.alpha_composite(status_badge(*badge), (width-40, 15))
-        pixels = canvas.convert("RGBa").tobytes("raw", "BGRa")
+        pixels = portrait_image(self.size, frame, badge).convert("RGBa").tobytes("raw", "BGRa")
         c.memmove(self.bits, pixels, len(pixels))
         point, size, origin = w.POINT(*(self.xy or (0, 0))), w.SIZE(width, height), w.POINT()
         blend = Blend(0, 0, 255, 1)  # AC_SRC_OVER, AC_SRC_ALPHA

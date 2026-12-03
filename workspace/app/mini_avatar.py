@@ -182,7 +182,7 @@ class MiniAvatar:
         self.commands = queue.SimpleQueue()
         self.width, self.height = AVATAR_SIZE
         self.state = "ready"
-        self.visible = True
+        self.visible = not start_hidden
         self.initialized = threading.Event()
         self.error = None
         self.start_hidden = start_hidden
@@ -257,7 +257,8 @@ class MiniAvatar:
             import tkinter as tk
 
             root = tk.Tk()
-            if self.start_hidden:
+            x11 = sys.platform == "linux" and root.tk.call("tk", "windowingsystem") == "x11"
+            if self.start_hidden or x11:
                 root.withdraw()
             root.title("Local AI Workspace · мини-помощник")
             root.overrideredirect(True)
@@ -266,8 +267,13 @@ class MiniAvatar:
             root.configure(bg=transparent)
             if os.name == "nt":
                 root.wm_attributes("-transparentcolor", transparent)
-            if icon_path().is_file():
-                root.iconbitmap(default=str(icon_path()))
+            window_icon = icon_path()
+            if os.name == "nt" and window_icon.is_file():
+                root.iconbitmap(default=str(window_icon))
+            elif os.name != "nt":
+                png_icon = window_icon.with_suffix(".png")
+                if png_icon.is_file():
+                    root.iconphoto(True, tk.PhotoImage(master=root, file=png_icon))
             left, top, right, bottom = work_area()
             x, y = right - self.width - 30, bottom - self.height - 25
             saved = {}
@@ -282,7 +288,7 @@ class MiniAvatar:
             self.position = (x, y)
             root.geometry(f"{self.width}x{self.height}")
             position_window(root, x, y)
-            native = os.name == "nt"
+            native = os.name == "nt" or x11
             portraits = load_portraits(root, native=native)
             style = self.read_appearance()
             stage = tk.Canvas(root, bg=transparent, borderwidth=0, highlightthickness=0)
@@ -295,7 +301,14 @@ class MiniAvatar:
             def place_avatar(x, y):
                 if native:
                     if layer:
-                        layer.sync(self.position, root.winfo_ismapped())
+                        if x11:
+                            layout = self.chat.panel_layout if self.chat else None
+                            layer.set_panel(layout)
+                            if layout and self.visible:
+                                root.deiconify()
+                            else:
+                                root.withdraw()
+                        layer.sync(self.position, self.visible if x11 else root.winfo_ismapped())
                     return
                 stage.coords(avatar, x + self.width // 2, y + self.height // 2)
                 bx, by = x + self.width - 26, y + 29
@@ -322,6 +335,7 @@ class MiniAvatar:
                 root.bind("<Map>", lambda e: root.after_idle(self.chat.reposition)
                           if e.widget is root and self.chat else None, add="+")
             drag = {"origin": None, "moved": False, "bounds": None, "screens": ()}
+            menu_offset = (0, 0)
 
             def begin(px, py):
                 drag.update(origin=(px, py, *self.position), moved=False, bounds=work_area(px, py),
@@ -351,6 +365,12 @@ class MiniAvatar:
                         self.chat.reposition(bounds=drag["bounds"])
                     else:
                         position_window(root, x, y, flush_layout=False)
+                    if x11 and menu.winfo_ismapped():
+                        menu_x, menu_y = clamp_position(
+                            x + menu_offset[0], y + menu_offset[1],
+                            menu.winfo_reqwidth(), menu.winfo_reqheight(), drag["bounds"],
+                        )
+                        menu.post(menu_x, menu_y)
 
             def end():
                 if not drag["origin"]:
@@ -389,13 +409,19 @@ class MiniAvatar:
             )
 
             def open_menu(x, y):
+                nonlocal menu_offset
+                ax, ay = self.position
+                menu_offset = (x - ax, y - ay)
                 try:
                     menu.tk_popup(x, y)
                 finally:
                     menu.grab_release()
 
             if native:
-                from workspace.app.windows_portrait import PortraitWindow
+                if x11:
+                    from workspace.app.x11_portrait import PortraitWindow
+                else:
+                    from workspace.app.windows_portrait import PortraitWindow
 
                 # The native callback and Tk run on the same thread. Keep only
                 # the latest motion between button events, preserving their order.
@@ -409,6 +435,8 @@ class MiniAvatar:
 
                 def handle_pointer():
                     nonlocal pointer_timer
+                    if x11:
+                        layer.poll_input()
                     while pointer_events:
                         name, point = pointer_events.popleft()
                         if name == "portrait_press":
@@ -455,10 +483,13 @@ class MiniAvatar:
                         root.destroy()
                         return
                     if name == "show":
-                        root.deiconify()
-                        root.lift()
                         self.visible = True
+                        if not x11 or (self.chat and self.chat.visible):
+                            root.deiconify()
+                            root.lift()
                     if name == "hide":
+                        if x11:
+                            menu.unpost()
                         if self.chat:
                             self.chat.hide()
                         root.withdraw()
@@ -505,7 +536,7 @@ class MiniAvatar:
                             stage.itemconfigure(badge, state="hidden")
                     last_image, last_badge = image, badge_style
                 if layer:
-                    layer.sync(self.position, root.winfo_ismapped())
+                    layer.sync(self.position, self.visible if x11 else root.winfo_ismapped())
                 root.after(35 if self.visible else 100, tick)
 
             self.frame_counts = {name: len(frames) for name, frames in portraits[style].items()}
